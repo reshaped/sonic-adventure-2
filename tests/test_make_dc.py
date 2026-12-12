@@ -1283,6 +1283,7 @@ class Toolchain(unittest.TestCase):
             status, output = make(root, '-nB', target)
             self.assertEqual(status, 0, output)
             self.assertIn('--target=sh-elf', output)
+            self.assertIn('unset MAKEFLAGS MFLAGS MAKELEVEL REGION CFLAGS_FOR_TARGET &&', output)
             self.assertFalse((root / target).exists())
 
     def test_writes_the_host_into_the_toolchains_receipt(self):
