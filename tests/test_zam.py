@@ -3501,6 +3501,39 @@ class Arcs(Specials):
             self.r[n] = self.r[n] << (count & 31) & 0xffffffff
 
 
+class TextureBounce(unittest.TestCase):
+    """Read the polygon list at the instant a three-key animation turns around."""
+
+    def test_texture_and_coordinates_at_the_peak(self):
+        toolchain()
+        with tempfile.TemporaryDirectory() as scratch:
+            code, image, names = link_game_test(Path(scratch), 'texture_anim_apply', 'src/draw/texture_anim.c',
+                                               'engine/dc/divide.s')
+            console = Alignment.console(scratch)
+            model, anim, uvs, textures = V1, V1 + 64, V1 + 128, V1 + 192
+            for frames, stepped, coordinates in product(range(2, 257), (False, True), (False, True)):
+                with self.subTest(frames=frames, stepped=stepped, coordinates=coordinates):
+                    machine = Machine(console)
+                    machine.code, machine.memory = code, dict(image)
+                    machine.stubs[names['__udivsi3_i4i']] = udivide
+                    machine.r[15] = STACK
+                    machine.store(model + 4, V2)
+                    # Bounce, optionally stepped. Each frame lasts three ticks.
+                    descriptor = (5 if stepped else 1, frames, 3, 0, uvs if coordinates else 0, textures, 0)
+                    for i, word in enumerate(descriptor):
+                        machine.store(anim + 4 * i, word)
+                    for address, shorts in ((textures, (1, 3, 0, 100, 101, 102)),
+                                            (uvs, (1, 3, 0, 1, 0, 0, 64, -64, 128, -128)),
+                                            (V2, (17, 23, 5, 7))):
+                        for i, value in enumerate(shorts):
+                            machine.store_sized(address + 2 * i, value, 2)
+                    machine.run(names['texture_anim_apply'], arguments=(model, anim, frames * 3))
+                    # Blending takes the texture from the first key of the final pair even at weight one.
+                    texture = 101 if coordinates and not stepped else 102
+                    uv = (128, -128 & 0xffff) if coordinates else (5, 7)
+                    self.assertEqual(tuple(machine.load_sized(V2 + 2 * i, 2) for i in range(4)), (texture, 23, *uv))
+
+
 class NinjaFraction(unittest.TestCase):
     """Check the returned fraction and the integral part Ninja leaves in FracInt, including both signs of zero."""
 
