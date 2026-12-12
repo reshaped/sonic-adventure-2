@@ -4,6 +4,7 @@ window, and the rules their callers keep (engine/dc/port.h)."""
 
 import ctypes
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,6 +51,16 @@ class Sprite(ctypes.Structure):
 class Vertex(ctypes.Structure):
     """wide.c's sprite_vertex."""
     _fields_ = [('pcw', ctypes.c_uint32), *((name, ctypes.c_float) for name in ('x', 'y', 'z', 'u', 'v', 'base', 'offset'))]
+
+
+class Pictures(unittest.TestCase):
+    def test_a_pending_render_end_wins_on_the_timeout_blank(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'pictures'
+            compile_host(program, '-std=gnu17', '-O2', '-I.', '-Isrc',
+                         '-D_builtin_prefetch=__builtin_prefetch', 'sdk/ninja/kmsurfac_kamui_lib.c',
+                         'tests/port/pictures.c')
+            subprocess.run([program], check=True, timeout=10)
 
 
 class Port(unittest.TestCase):
