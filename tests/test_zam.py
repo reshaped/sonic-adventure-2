@@ -570,6 +570,41 @@ class Unfused(unittest.TestCase):
                 self.assertEqual(unfused[2], ZERO)
                 self.assertNotEqual(fused[2] & sh4.MAGNITUDE, ZERO)
 
+    def test_white_jungle_sweep_keeps_the_cross_product_through_the_link(self):
+        # The sweep inlines its own cross product. Give it the two prism faces above and move one vertex four
+        # floats either way. Two faces touch the ball. The second is the one whose tilt should reach the player.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            source = 'src/collision/polygon.c'
+            # Only polygon_distance2 uses the inline assembly. Leave its definition out of this link.
+            assembly = root / 'polygon_inline.s'
+            assembly.touch()
+            c, _ = split.split(source, (ROOT / source).read_text('latin-1'), str(assembly))
+            (root / 'collision').mkdir()
+            (root / 'collision/polygon.c').write_text('\n'.join(c), 'latin-1')
+            code, image, names = link_game_test(root, 'sweep_prism', 'tests/collision/prism.c',
+                                                'src/collision/sweep_statistics.c')
+            console = Alignment.console(root)
+            for step, (origin, a, b) in WHITE_JUNGLE.items():
+                for tilt in (0, -4, 4):
+                    with self.subTest(step=step, tilt=tilt):
+                        machine = Machine(console)
+                        machine.code, machine.memory = code, dict(image)
+                        machine.r[15] = STACK
+                        corner = (b[0], b[1] + tilt, b[2])
+                        for i, word in enumerate(origin + a + corner):
+                            machine.store(V1 + 4 * i, word)
+                        selected = machine.run(names['sweep_prism'], arguments=(V1, V2))
+                        self.assertEqual(selected, 1)
+                        z = sh4.fadd(sh4.fmul(a[0], corner[1]), sh4.fmul(a[1], corner[0]) ^ sh4.SIGN)
+                        normal, cross, hit = machine.words(V2 + 8, 3)
+                        self.assertEqual((normal, cross), (z, z))
+                        if tilt:
+                            self.assertNotEqual(hit & sh4.MAGNITUDE, ZERO)
+                            self.assertEqual(hit & sh4.SIGN, z & sh4.SIGN)
+                        else:
+                            self.assertEqual(hit, ZERO)
+
     def test_gcc_unfused_names_the_source_that_defines_polygon_normal(self):
         # as config/gcc.mk gives it to make: a source it doesn't name joins the link-time compile, and its products
         # may fuse
@@ -2200,6 +2235,16 @@ def linked(obj, stubs):
     return read_linked(elf, names)
 
 
+def link_game_test(root, entry, *sources):
+    """Compile the game sources together under the link-time optimizer. The caller supplies inputs from memory."""
+    elf = root / (entry + '.elf')
+    subprocess.run([SH_ELF / 'bin/sh-elf-gcc', *gcc_flags(SH_ELF), '-Isdk/include', '-I.', '-I', root, '-Isrc',
+                    '-Imodules', '-isystem', SH4ZAM / 'include', *gcc_flags(SH_ELF, 'GCC_LTO_LINK'), '-nostdlib',
+                    '-Wl,--gc-sections', f'-Wl,-Ttext,{TEXT:#x}', f'-Wl,-e,_{entry}', '-o', elf, *sources, '-lgcc'],
+                   cwd=ROOT, check=True)
+    return read_linked(elf, {})
+
+
 def read_linked(elf, names):
     """Read the SH-4 instructions and memory actually placed in the final ELF."""
     tools = SH_ELF / 'bin'
@@ -3506,6 +3551,39 @@ class AdxPcm(unittest.TestCase):
                     run.store(STACK + 4 * (len(args) - 1), -3284)
                     self.assertEqual(run.run(names[name], (data, channels, left, delay)), channels)
                     self.assertEqual(run.load_sized(left + 2 * 25, 2), 0x8197)
+
+
+class TextureBounce(unittest.TestCase):
+    """Read the polygon list at the instant a three-key animation turns around."""
+
+    def test_texture_and_coordinates_at_the_peak(self):
+        toolchain()
+        with tempfile.TemporaryDirectory() as scratch:
+            code, image, names = link_game_test(Path(scratch), 'texture_anim_apply', 'src/draw/texture_anim.c',
+                                               'engine/dc/divide.s')
+            console = Alignment.console(scratch)
+            model, anim, uvs, textures = V1, V1 + 64, V1 + 128, V1 + 192
+            for frames, stepped, coordinates in product(range(2, 257), (False, True), (False, True)):
+                with self.subTest(frames=frames, stepped=stepped, coordinates=coordinates):
+                    machine = Machine(console)
+                    machine.code, machine.memory = code, dict(image)
+                    machine.stubs[names['__udivsi3_i4i']] = udivide
+                    machine.r[15] = STACK
+                    machine.store(model + 4, V2)
+                    # Bounce, optionally stepped. Each frame lasts three ticks.
+                    descriptor = (5 if stepped else 1, frames, 3, 0, uvs if coordinates else 0, textures, 0)
+                    for i, word in enumerate(descriptor):
+                        machine.store(anim + 4 * i, word)
+                    for address, shorts in ((textures, (1, 3, 0, 100, 101, 102)),
+                                            (uvs, (1, 3, 0, 1, 0, 0, 64, -64, 128, -128)),
+                                            (V2, (17, 23, 5, 7))):
+                        for i, value in enumerate(shorts):
+                            machine.store_sized(address + 2 * i, value, 2)
+                    machine.run(names['texture_anim_apply'], arguments=(model, anim, frames * 3))
+                    # Blending takes the texture from the first key of the final pair even at weight one.
+                    texture = 101 if coordinates and not stepped else 102
+                    uv = (128, -128 & 0xffff) if coordinates else (5, 7)
+                    self.assertEqual(tuple(machine.load_sized(V2 + 2 * i, 2) for i in range(4)), (texture, 23, *uv))
 
 
 class NinjaFraction(unittest.TestCase):
