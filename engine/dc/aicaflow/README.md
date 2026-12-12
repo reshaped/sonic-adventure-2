@@ -8,7 +8,9 @@ into every image; without `AICAFLOW`, nothing builds or links it.
 With `AICAFLOW` set, the SDK's sound driver never starts:
 
 - ADX's music, voices and movie sound play through AICAflow's stream channels,
-  by the middleware's sound buffer table (`mw_afx.c`).
+  by the middleware's sound buffer table (`mw_afx.c`). A full-screen movie's
+  loop waits on no frame, so the player's server (`mwPlyExecServer`,
+  `sdk/middleware/mwply.c`) runs AICAflow's work for it.
 - The game's calls of the SDK's sound library go to stand-ins
   (`aicaflow_sound.c`). They start AICAflow, upload the game's sound banks to
   sound memory through it, and keep the ports' state.
