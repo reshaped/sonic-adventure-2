@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 import split
-from support import ROOT, SH_ELF as TOOLCHAIN
+from support import MAKE, ROOT, SH_ELF as TOOLCHAIN
 from test_make import (COMMANDS, COMPILERS, DEFINED, LINUX, MACS, MOVED, PORT_GOALS, RAN, RELEASES, append, checkout,
                        host, macos_sha256sum, make, replace, settle, stand_in, touch)
 
@@ -523,7 +523,7 @@ class Compile(unittest.TestCase):
             status, output = make(root, 'dc', SH_ELF)
             self.assertEqual(status, 0, output)
             status, output = make(root, 'dc', SH_ELF)
-        self.assertEqual((status, output), (0, "make: Nothing to be done for 'dc'.\n"))
+        self.assertEqual((status, output), (0, f"{Path(MAKE).name}: Nothing to be done for 'dc'.\n"))
 
     def test_builds_again_what_an_edit_reaches_and_nothing_else(self):
         # a route's flags reach its sources' objects, a .src file's its object, the warnings every C object, and
@@ -1176,7 +1176,7 @@ class Sh4zam(unittest.TestCase):
                 self.assertEqual({path: (root / path).stat().st_mtime_ns for path in LIBRARY if path not in fetched},
                                  {path: date for path, date in dates.items() if path not in fetched})
                 self.assertEqual((root / 'tools/sh4zam/fetched.txt').read_text(), pinned(library))
-                self.assertEqual(make(root, 'dc', SH_ELF), (0, "make: Nothing to be done for 'dc'.\n"))
+                self.assertEqual(make(root, 'dc', SH_ELF), (0, f"{Path(MAKE).name}: Nothing to be done for 'dc'.\n"))
 
     def test_fetches_after_a_run_cut_short_each_file_the_run_left_and_none_it_put_in_place(self):
         # the copy's LICENSE holds another hash and curl fails, so the run stops there, after the guide
@@ -1590,7 +1590,7 @@ class ChaoArchives(unittest.TestCase):
         # build/gdi takes the archives again
         discs = {f'{disc}/{archive}': f'{disc}\n' for disc in ('first', 'second') for archive in ARCHIVES}
         stand_ins = {'tools/check_chao_banks.py': "print('checked')\n", 'build/prskit': '', 'build/gdi': GDI}
-        checked, done = '  chao   checked\n', "make: 'build/dc/chao/banks.txt' is up to date.\n"
+        checked, done = '  chao   checked\n', f"{Path(MAKE).name}: 'build/dc/chao/banks.txt' is up to date.\n"
         extracted = f'  gdi    two.gdi\n{checked}'
         with stood_in({**SOURCES, **CHAO, **discs, **stand_ins}) as root:
             for setting, output, held in (('DISC_FILES=first', checked, 'first'), ('DISC_FILES=first', done, 'first'),
@@ -1651,7 +1651,7 @@ class ChaoResident(unittest.TestCase):
             kept = ((root / record).stat().st_mtime_ns, (root / record).read_bytes())
             status, output = make(root, '-n', *args)
             self.assertEqual(status, 0, output)
-            self.assertEqual(output, ''.join(f"make: '{path}' is up to date.\n" for path in produced))
+            self.assertEqual(output, ''.join(f"{Path(MAKE).name}: '{path}' is up to date.\n" for path in produced))
             self.assertEqual(((root / record).stat().st_mtime_ns, (root / record).read_bytes()), kept)
             self.assertEqual(list(root.glob('build/.stamps.*')), [])
 
