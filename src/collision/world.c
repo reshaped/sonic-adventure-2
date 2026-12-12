@@ -1,8 +1,8 @@
 /* the collision world: the land, which it draws too, the objects tasks put
  * in it, and gravity */
 #ifdef NONMATCHING
-/* INT_MAX, by which this side's world_load_block_grid bounds the bitmap's
- * size */
+/* INT_MAX bounds the block bitmap's size. UCHAR_MAX bounds the
+ * length of a run in land_index. */
 #include <limits.h>
 #endif
 #include <mathf.h>
@@ -311,11 +311,52 @@ static void world_clear_added(void)
     return; /* NOLINT(readability-redundant-control-flow) */
 }
 
+#ifdef NONMATCHING
+/* City Escape groups 2,205 entries into 48 runs of equal block masks.
+ * The masks stay fixed for the life of the land. Keep just the lengths
+ * so each camera can skip a hidden run after reading its first mask.
+ * A run longer than 255 takes another byte. Sand Ocean fills all 96
+ * slots. If the lengths do not fit, test one entry at a time. */
+#define LAND_RUNS 96
+static Uint8 land_lengths[LAND_RUNS];
+static int land_indexed;
+
+static void land_index(const struct land_table *land)
+{
+    int count = land->drawn >= 0 ? land->drawn : land->count;
+    const struct land_entry *entries = land->entries;
+    int first = 0;
+    int runs = 0;
+
+    land_indexed = 0;
+    while (first < count) {
+        int length = 1;
+
+        /* When most entries pass, walking runs of three costs about
+         * as much as testing each entry. Require a longer average. */
+        if (runs == LAND_RUNS || (runs + 1) * 3 >= count) {
+            return;
+        }
+        while (first + length < count && length < UCHAR_MAX &&
+               entries[first + length].blocks == entries[first].blocks) {
+            length++;
+        }
+        land_lengths[runs++] = length;
+        first += length;
+    }
+    land_indexed = count;
+}
+#endif
+
 /* empty the world and forget the land and its task, as world_alloc says */
 static void world_reset(void)
 {
     world_count = 0;
     world_land = NULL;
+#ifdef NONMATCHING
+    /* The next land may occupy the same memory with different masks. */
+    land_indexed = 0;
+#endif
     /* @hack spelling: the two nulls in one chained assignment, where
      * world_land_task's statement, then world_land_work's, would do */
     world_land_work = (struct task_work *)(world_land_task = NULL);
@@ -375,6 +416,10 @@ int world_land_start(struct land_table *land)
     /* @hack redundant: a goto no path reaches */
     goto load;
 load:
+#ifdef NONMATCHING
+    /* Index the fixed block masks before the first view. */
+    land_index(world_land);
+#endif
     fun_8c059fb2();
     world_land_load_textures();
     return 1;
@@ -1385,6 +1430,66 @@ static Sint32 world_blocks_at(Sint32 blocks, Float x, Float z)
     return blocks;
 }
 
+#ifdef NONMATCHING
+/* Walk entries in source order up to the draw cap. Inline this so
+ * the compiler drops the block test wherever the caller has already
+ * accepted the whole run and passes -1. Reject on either side of each
+ * axis before finishing the squared distance. */
+static inline __attribute__((always_inline)) int
+land_collect(struct land_entry *entry, int left, Sint32 blocks, int count,
+             Float clip, Float px, Float py, Float pz)
+{
+    Float reach;
+    Float dx, dy, dz;
+    Float distance;
+    Uint32 flags;
+
+    for (; left > 0; left--, entry++) {
+        if (left > 2) {
+            SHZ_PREFETCH(entry + 2);
+        }
+        if (entry->blocks != 0 && (blocks & entry->blocks) == 0) {
+            continue;
+        }
+        flags = entry->flags;
+        if (!(flags & LAND_DRAWN)) {
+            continue;
+        }
+        reach = entry->radius;
+        if (!(flags & LAND_FAR)) {
+            reach += clip;
+        } else {
+            reach += _nj_far_clip_;
+        }
+        dx = px - entry->center.x;
+        if (shz_fabsf(dx) > reach) {
+            continue;
+        }
+        dy = py - entry->center.y;
+        if (shz_fabsf(dy) > reach) {
+            continue;
+        }
+        dz = pz - entry->center.z;
+        if (shz_fabsf(dz) > reach) {
+            continue;
+        }
+        /* Keep the rounding at the clip sphere. The original GCC
+         * loop squares y first, then adds x and z by FMAC. */
+        distance = __builtin_fmaf(dx, dx, dy * dy);
+        distance = __builtin_fmaf(dz, dz, distance);
+        reach *= reach;
+        if (distance > reach) {
+            continue;
+        }
+        world_drawn[count++] = entry;
+        if (count >= DRAWN_MAX) {
+            return count;
+        }
+    }
+    return count;
+}
+#endif
+
 /* list in world_drawn the entries the land draws this frame, up to DRAWN_MAX.
  * it takes them from the land's first drawn entries, or all of them where drawn
  * is negative. an entry must have LAND_DRAWN. its sphere must come within half
@@ -1409,6 +1514,11 @@ static void world_land_list_drawn(void)
     Float px;
     Float py;
     Float pz;
+#ifdef NONMATCHING
+    /* land_collect tests each sphere on this side. */
+    int left;
+    int count;
+#else
     Float reach;
     Float delta;
     Float distance;
@@ -1417,6 +1527,7 @@ static void world_land_list_drawn(void)
     /* @hack spelling: flags, a local for entry->flags, where entry->flags
      * read in place would do */
     Uint32 flags;
+#endif
 
     /* @hack spelling: the mask picked by a test of camera_current_index,
      * where land_block_mask[camera_current_index] would do for a
@@ -1459,25 +1570,29 @@ static void world_land_list_drawn(void)
     clip *= 0.5F;
     njPushMatrix(&_nj_unit_matrix_);
 #ifdef NONMATCHING
-    /* faster: rotate (0, 0, offset.z) with two FSCAs and four multiplies in
-     * place of two XMTRX rotations and an FTRV */
+    /* Two FSCAs turn the offset. Keep the linked SH-4 calculation's
+     * three FMACs explicit. Splitting the loop can make GCC round
+     * the products before it adds the camera position, changing
+     * which spheres touch the edge. */
+    camera = camera_views[camera_current_index];
     {
-        struct camera_place *view = camera_views[camera_current_index];
-        shz_sincos_t rot_x = shz_sincosu16((Uint16)view->ang.x);
-        shz_sincos_t rot_y = shz_sincosu16((Uint16)view->ang.y);
+        shz_sincos_t rot_x = shz_sincosu16((Uint16)camera->ang.x);
+        shz_sincos_t rot_y = shz_sincosu16((Uint16)camera->ang.y);
         Float xz = offset.z * rot_x.cos;
 
-        offset.x = xz * rot_y.sin;
-        offset.y = -(offset.z * rot_x.sin);
-        offset.z = xz * rot_y.cos;
+        x = camera->pos.x;
+        z = camera->pos.z;
+        px = __builtin_fmaf(xz, rot_y.sin, x);
+        py = __builtin_fmaf(clip, rot_x.sin, camera->pos.y);
+        pz = __builtin_fmaf(xz, rot_y.cos, z);
     }
+    njPopMatrixEx();
 #else
     /* @hack spelling: the camera read again for each turn and for camera,
      * not read once into camera ahead of the turns */
     njRotateY(NULL, camera_views[camera_current_index]->ang.y);
     njRotateX(NULL, camera_views[camera_current_index]->ang.x);
     njCalcPoint(NULL, &offset, &offset);
-#endif
     njPopMatrixEx();
     camera = camera_views[camera_current_index];
     x = camera->pos.x;
@@ -1485,6 +1600,7 @@ static void world_land_list_drawn(void)
     py = camera->pos.y + offset.y;
     z = camera->pos.z;
     pz = z + offset.z;
+#endif
     blocks &= world_blocks_at(blocks, x, z);
     /* @hack spelling: the blocks stored by a test of camera_current_index,
      * where land_blocks[camera_current_index] would do for a
@@ -1496,15 +1612,38 @@ static void world_land_list_drawn(void)
     }
     count = 0;
     left = world_land->drawn >= 0 ? world_land->drawn : world_land->count;
+#ifdef NONMATCHING
+    /* Test each run's mask once. A zero mask belongs to every view.
+     * Read flags, centers and radii again for each camera. */
+    if (left <= 0) {
+        world_drawn_count = 0;
+        return;
+    }
+    if (blocks == -1) {
+        count = land_collect(entry, left, -1, count, clip, px, py, pz);
+    } else if (land_indexed != left) {
+        count = land_collect(entry, left, blocks, count, clip, px, py, pz);
+    } else {
+        const Uint8 *run = land_lengths;
+
+        while (left > 0) {
+            int length = *run++;
+
+            if (!entry->blocks || (entry->blocks & blocks)) {
+                count =
+                    land_collect(entry, length, -1, count, clip, px, py, pz);
+                if (count == DRAWN_MAX) {
+                    break;
+                }
+            }
+            entry += length;
+            left -= length;
+        }
+    }
+#else
     /* @hack spelling: left-- as the loop's test, where left > 0 with left--
      * in the step would do */
     for (; left--; entry++) {
-#ifdef NONMATCHING
-        /* faster: prefetch two 32-byte land entries ahead while in bounds */
-        if (left >= 2) {
-            SHZ_PREFETCH(entry + 2);
-        }
-#endif
         if (entry->blocks != 0 && (blocks & entry->blocks) == 0) {
             continue;
         }
@@ -1520,25 +1659,6 @@ static void world_land_list_drawn(void)
         } else {
             reach += _nj_far_clip_;
         }
-#ifdef NONMATCHING
-        /* faster: test |delta| on all three axes so entries with negative
-         * deltas reject early instead of falling through to the square sum */
-        delta = px - entry->center.x;
-        if (shz_fabsf(delta) > reach) {
-            continue;
-        }
-        distance = delta * delta;
-        delta = py - entry->center.y;
-        if (shz_fabsf(delta) > reach) {
-            continue;
-        }
-        distance += delta * delta;
-        delta = pz - entry->center.z;
-        if (shz_fabsf(delta) > reach) {
-            continue;
-        }
-        distance += delta * delta;
-#else
         delta = px - entry->center.x;
         if (delta > reach) {
             continue;
@@ -1554,7 +1674,6 @@ static void world_land_list_drawn(void)
             continue;
         }
         distance += delta * delta;
-#endif
         /* @hack spelling: reach squared in place, where distance > reach *
          * reach would do */
         reach *= reach;
@@ -1569,6 +1688,7 @@ static void world_land_list_drawn(void)
             return;
         }
     }
+#endif
     world_drawn_count = count;
 }
 

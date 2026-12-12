@@ -42,6 +42,16 @@ class LandBuild(unittest.TestCase):
             subprocess.run([program], check=True)
 
 
+class LandVisibility(unittest.TestCase):
+    def test_draw_order_across_views_and_reloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'land-visibility'
+            compile_host(program, '-std=gnu17', '-O2', '-ffp-contract=off', '-D_builtin_fabsf=__builtin_fabsf',
+                         '-fsanitize=address,bounds', '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules',
+                         'tests/collision/land_visibility.c', '-lm')
+            subprocess.run([program], check=True)
+
+
 class Nearest(unittest.TestCase):
     def test_rail_coordinates_and_hit_order(self):
         with tempfile.TemporaryDirectory() as directory:
