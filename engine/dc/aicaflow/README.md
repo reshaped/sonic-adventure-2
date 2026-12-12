@@ -27,7 +27,8 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
   (`tests/test_adx_decode.py`).
 - ADX's server runs in Kamui's waits for the flip, where the frame has time
   to spare, rather than in the vertical blank's interrupt
-  (`src/sound/adx.c`, `sdk/sofdec/adx_inis.c`).
+  (`src/sound/adx.c`, `sdk/sofdec/adx_inis.c`), and AICAflow's work for the
+  frame follows it there.
 - AICAflow's splash ends the logos, after Sofdec's where the edition shows
   it (`splash.c`, [below](#the-splash)).
 
@@ -87,7 +88,9 @@ an AICAflow setup as they stand.
 - A note that finds no channel takes one from the voice of lowest priority,
   then one released, then the oldest, but never from one of higher priority.
 - The game's calls only record, and `aicaflow_sound_frame` sends AICAflow
-  the frame's starts, patches and stops, after the game's sound update.
+  the frame's starts, patches and stops, after the game's sound update: in a
+  wait of Kamui's for the flip with 3 ms left before the blank, after ADX's
+  server, or after the flip where no wait had that room.
 - A sequence bank (SMSB) stays in main memory. A sequence's start sets its
   port's channels' banks, programs and controls, which is how the game sets
   up the ring and character sounds. Its notes play from a flow of their own,

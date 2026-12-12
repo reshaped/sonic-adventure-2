@@ -147,6 +147,22 @@ SDE_ERR afx_sdSysHostCmdBufFlush(const SDE_HOST_CMD_FLUSH_MODE mode)
     return SDE_ERR_NOTHING;
 }
 
+/* TRUE from frame_wait's start until the frame's aicaflow_sound_frame */
+static Bool due;
+
+void aicaflow_sound_due(void)
+{
+    due = TRUE;
+}
+
+void aicaflow_sound_idle(void)
+{
+    if (due) {
+        due = FALSE;
+        aicaflow_sound_frame();
+    }
+}
+
 void aicaflow_sound_frame(void)
 {
     if (started) {

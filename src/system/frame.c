@@ -73,6 +73,11 @@ void frame_wait(void)
     Uint32 wait = syTmrGetCount();
     int left = frame_countdown;
 
+    /* in dc.mk's AICAFLOW builds, the game's sound calls for the frame have
+     * run, and AICAflow's work for it is due */
+#ifdef AICAFLOW_SOUND
+    aicaflow_sound_due();
+#endif
 #endif
     while (frame_countdown > 0) {
     }
@@ -96,9 +101,10 @@ void frame_wait(void)
      * before the game reads the pads */
     frame_begin();
     /* in dc.mk's AICAFLOW builds, AICAflow's work for the frame, which its
-     * lock keeps out of the blank's interrupt */
+     * lock keeps out of the blank's interrupt, where no wait of Kamui's in
+     * the flip had room for it (src/sound/adx.c) */
 #ifdef AICAFLOW_SOUND
-    aicaflow_sound_frame();
+    aicaflow_sound_idle();
 #endif
 #endif
 }

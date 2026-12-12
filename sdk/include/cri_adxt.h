@@ -168,6 +168,9 @@ void ADXT_VsyncProc(void);
  * frame is left that it ends before that blank. ADXT_VsyncProc then leaves
  * that blank's pass out (adx_inis.c) */
 void ADXT_ExecIdleServer(void);
+/* the microseconds left before the next blank, by the blanks ADXT_VsyncProc
+ * times, or 0 where it has timed too few */
+Uint32 ADXT_IdleRoomMicro(void);
 #endif
 #endif
 /* move the library on once. the call runs the servers of the decoders,

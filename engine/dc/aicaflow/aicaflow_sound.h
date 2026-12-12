@@ -39,6 +39,13 @@ void afx_mw_server(void);
 /* the main loop's part, once a frame, outside any interrupt: AICAflow's
  * reports, and the streams' starts, stops, levels and staged data */
 void aicaflow_sound_frame(void);
+/* mark the frame's aicaflow_sound_frame due, as frame_wait starts, after the
+ * game's sound calls for the frame */
+void aicaflow_sound_due(void);
+/* the frame's aicaflow_sound_frame, where it is due: from a wait of
+ * Kamui's with room before the next blank (src/sound/adx.c), or after the
+ * flip where none had room */
+void aicaflow_sound_idle(void);
 /* aicaflow_sound_frame's work while a disc read blocks the main loop, at
  * most once a millisecond, and only outside an interrupt handler */
 void aicaflow_sound_wait(void);

@@ -9,6 +9,9 @@
 #ifdef AICAFLOW_SOUND
 /* njSetWaitVSyncFunction, which lends Kamui's waits to ADX's server */
 #include <ninja.h>
+
+/* aicaflow_sound_idle, AICAflow's work for the frame */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
 #endif
 #endif
 
@@ -83,13 +86,22 @@ static void adx_ignore_error(void *obj, char *msg)
 
 #ifdef NONMATCHING
 #ifdef AICAFLOW_SOUND
+/* the microseconds before the next blank that AICAflow's work for the frame
+ * needs: some 0.05 ms, and 0.7 ms at most over half a second seen */
+#define AICAFLOW_ROOM_MICRO 3000
+
 /* the port's: Kamui's wait callback, which its waits for the flip, the
  * render and the tile accelerator call over and over. the frame's spare time
  * passes in those waits, and ADX's server runs there for the next blank,
- * where enough of the frame is left (sdk/sofdec/adx_inis.c) */
+ * where enough of the frame is left (sdk/sofdec/adx_inis.c), and then
+ * AICAflow's work for the frame, which frame_wait otherwise runs after the
+ * flip */
 static void adx_wait(void *arg)
 {
     ADXT_ExecIdleServer();
+    if (ADXT_IdleRoomMicro() >= AICAFLOW_ROOM_MICRO) {
+        aicaflow_sound_idle();
+    }
 }
 #endif
 #endif

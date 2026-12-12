@@ -83,22 +83,20 @@ static volatile Uint32 adxt_blank_period;
  * over and over, and LTO could keep the count it read before */
 #define BLANKS (*(volatile Sint32 *)&adxt_vsync_cnt)
 
+Uint32 ADXT_IdleRoomMicro(void)
+{
+    Uint32 period = adxt_blank_period;
+    Uint32 spent = syTmrDiffCount(adxt_blank_at, syTmrGetCount());
+
+    return period > spent ? syTmrCountToMicro(period - spent) : 0;
+}
+
 void ADXT_ExecIdleServer(void)
 {
     Sint32 blank = BLANKS;
-    Uint32 period = adxt_blank_period;
-    Uint32 spent;
-    Uint32 room;
 
-    if (adxt_chain == 0 || adxt_covered > blank) {
-        return;
-    }
-    spent = syTmrDiffCount(adxt_blank_at, syTmrGetCount());
-    if (period <= spent) {
-        return;
-    }
-    room = syTmrCountToMicro(period - spent);
-    if (room < IDLE_ROOM_MICRO) {
+    if (adxt_chain == 0 || adxt_covered > blank ||
+        ADXT_IdleRoomMicro() < IDLE_ROOM_MICRO) {
         return;
     }
     adxt_idle = TRUE;
