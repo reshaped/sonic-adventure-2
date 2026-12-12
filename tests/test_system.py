@@ -33,6 +33,17 @@ class CollisionAllocation(unittest.TestCase):
             subprocess.run([program], check=True)
 
 
+class Nearest(unittest.TestCase):
+    def test_rail_coordinates_and_hit_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'nearest'
+            compile_host(program, '-std=gnu17', '-O2', '-ffp-contract=off', '-include', 'stdint.h',
+                         '-D_builtin_fabsf=__builtin_fabsf', '-I.', '-Isrc', '-Imodules',
+                         'tests/collision/nearest.c', 'src/collision/collision.c', 'src/stage/path.c',
+                         'src/system/math.c', 'src/system/util.c', '-lm')
+            subprocess.run([program], check=True)
+
+
 class GameBoundaries(unittest.TestCase):
     """Exercise the physical pad slots and the stage visibility grid through their normal readers."""
 
