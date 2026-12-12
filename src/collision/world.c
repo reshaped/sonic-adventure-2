@@ -654,12 +654,46 @@ int world_load_block_grid(char *name, struct land_block_color *colors,
 }
 #endif
 
+#ifdef NONMATCHING
+/* Compare the two views of RAM in P1. Keep the caller's view for
+ * compilation and for the address the next loader receives. */
+static Bool land_fits(Uint32 buf, Uint32 size, Uint32 limit)
+{
+    Uint32 start = buf | 0x80000000U;
+
+    return start >= (Uint32)(uintptr_t)STAGE_SLOT && start < limit &&
+           size < limit - start;
+}
+
+/* The gardens, race entrance and kindergarten have the demo workspace
+ * to themselves. The race and lobby use fixed buffers below it. */
+static Uint32 build_land(struct land_table *land, Uint32 buf, Uint32 limit);
+
 Uint32 world_build_land(struct land_table *land, Uint32 buf)
+{
+    return build_land(land, buf, (Uint32)(uintptr_t)DEMO_AREA);
+}
+
+Uint32 world_build_chao_land(struct land_table *land, Uint32 buf)
+{
+    return build_land(land, buf, (Uint32)(uintptr_t)MESSAGE_AREA | 0x80000000U);
+}
+
+static Uint32 build_land(struct land_table *land, Uint32 buf, Uint32 limit)
+#else
+Uint32 world_build_land(struct land_table *land, Uint32 buf)
+#endif
 {
     struct land_entry *entry;
     Uint32 next;
     int left;
 
+#ifdef NONMATCHING
+    /* Reject an invalid cursor before rounding it up can wrap it. */
+    if (!land_fits(buf, 0, limit)) {
+        return buf;
+    }
+#endif
     if (game_state.split_screen == 1) {
         NJS_POINT2 tiles[2];
 
@@ -685,17 +719,31 @@ Uint32 world_build_land(struct land_table *land, Uint32 buf)
             if (entry->flags & LAND_NO_FOG) {
                 njFogDisable();
             }
+#ifdef NONMATCHING
+            /* Keep the size separate until the bounds check. */
+            next =
+                njCnkDirectObjectCompileSize((NJS_CNK_OBJECT *)entry->object);
+#else
             next = buf + njCnkDirectObjectCompileSize(
                              (NJS_CNK_OBJECT *)entry->object);
+#endif
             if (entry->flags & LAND_NO_FOG) {
                 njFogEnable();
             }
+#ifdef NONMATCHING
+            /* An exact fit stops the build too, as on the disc. */
+            if (!land_fits(buf, next, limit)) {
+                break;
+            }
+            next += buf;
+#else
             /* @bug logic: compares next with DEMO_AREA as numbers, so the
              * bound never holds for a buf in the RAM's alias at H'0C000000,
              * which four Chao binaries pass (CMP/HS R1,R8 at 0x8c02aa76) */
             if (next >= (Uint32)DEMO_AREA) {
                 break;
             }
+#endif
             if (entry->flags & LAND_NO_FOG) {
                 njFogDisable();
             }
@@ -740,6 +788,12 @@ Uint32 world_build_land_at_origin(struct land_table *land, Uint32 buf)
     Uint32 next;
     int left;
 
+#ifdef NONMATCHING
+    /* Reject an invalid cursor before rounding it up can wrap it. */
+    if (!land_fits(buf, 0, (Uint32)(uintptr_t)DEMO_AREA)) {
+        return buf;
+    }
+#endif
     if (game_state.split_screen == 1) {
         NJS_POINT2 tiles[2];
 
@@ -784,17 +838,30 @@ Uint32 world_build_land_at_origin(struct land_table *land, Uint32 buf)
                 if (entry->flags & LAND_NO_FOG) {
                     njFogDisable();
                 }
+#ifdef NONMATCHING
+                /* Keep the size separate until the bounds check. */
+                next = njCnkDirectObjectCompileSize((NJS_CNK_OBJECT *)&copy);
+#else
                 next =
                     buf + njCnkDirectObjectCompileSize((NJS_CNK_OBJECT *)&copy);
+#endif
                 if (entry->flags & LAND_NO_FOG) {
                     njFogEnable();
                 }
+#ifdef NONMATCHING
+                /* An exact fit stops the build too, as on the disc. */
+                if (!land_fits(buf, next, (Uint32)(uintptr_t)DEMO_AREA)) {
+                    break;
+                }
+                next += buf;
+#else
                 /* @bug logic: the bound never holds for a buf in the RAM's
                  * alias at H'0C000000, as in world_build_land (CMP/HS R1,R9 at
                  * 0x8c02acb6) */
                 if (next >= (Uint32)DEMO_AREA) {
                     break;
                 }
+#endif
                 if (entry->flags & LAND_NO_FOG) {
                     njFogDisable();
                 }
