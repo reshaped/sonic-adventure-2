@@ -3456,6 +3456,52 @@ class Arcs(Specials):
             self.r[n] = self.r[n] << (count & 31) & 0xffffffff
 
 
+class NinjaFraction(unittest.TestCase):
+    """Check the returned fraction and the integral part Ninja leaves in FracInt, including both signs of zero."""
+
+    def test_split(self):
+        toolchain()
+        with tempfile.TemporaryDirectory() as scratch:
+            for level in LEVELS:
+                obj = Path(scratch) / 'fraction.o'
+                self.assertIsNone(compile_sh4(obj, 'sdk/ninja/njFraction.c', level))
+                code, memory, names = linked(obj, {'_modff'})
+                symbols = subprocess.check_output([SH_ELF / 'bin/sh-elf-nm', obj.with_suffix('.elf')], text=True)
+                whole = int(next(line.split()[0] for line in symbols.splitlines() if line.endswith(' _FracInt')), 16)
+                for word in (0x7fc01234, 0xff800001):
+                    calls = []
+                    machine = Machine(None)
+                    machine.code, machine.memory = code, dict(memory)
+                    machine.r[15] = STACK
+                    machine.stubs[names['_modff']] = lambda cpu: calls.append((cpu.front[4], cpu.r[4]))
+                    machine.run(names['njFraction'], floats=[word])
+                    self.assertEqual(calls, [(word, whole)])
+                for word in self.cases():
+                    machine = Machine(None)
+                    machine.code, machine.memory = code, dict(memory)
+                    machine.r[15] = STACK
+                    machine.run(names['njFraction'], floats=[word])
+                    sign = word & 0x80000000
+                    if (word & 0x7fffffff) >= 0x4b000000:
+                        integral, fraction = word, sign
+                    else:
+                        value = float(sh4.exact(word))
+                        integral = bits(int(value)) | sign
+                        fraction = bits(value - int(value)) | sign
+                    self.assertEqual((machine.load(whole), machine.front[0]), (integral, fraction), (level, hex(word)))
+                    self.assertEqual({p for p in machine.written if p not in CALL_STACK}, set(range(whole, whole + 4)))
+
+    @staticmethod
+    def cases():
+        # Either side of every power of two, from the smallest normal through 2^23, and the large integral inputs.
+        for sign in (0, 0x80000000):
+            yield sign
+            for exponent in range(1, 255):
+                for mantissa in (0, 1, 0x400000, 0x7fffff):
+                    yield sign | (exponent << 23) | mantissa
+            yield sign | 0x7f800000
+
+
 class RuntimeArcs(unittest.TestCase):
     """The C runtime's atan2, asinf and acosf as make dc compiles them, which return SH4ZAM's arctangent, arcsine and
     arccosine, beside the image's, which run the runtime's series and set errno, both on Specials. src/collision's
