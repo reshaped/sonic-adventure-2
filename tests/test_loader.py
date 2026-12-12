@@ -90,6 +90,15 @@ class ModelBurstTrail(unittest.TestCase):
             subprocess.run([program], check=True, timeout=10)
 
 
+class Reflections(unittest.TestCase):
+    def test_drawer_selection_keeps_the_root_entry_without_interpolating(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'entry'
+            compile_host(program, '-std=c89', '-O2', '-fno-strict-aliasing', '-I.', '-Isrc', '-Imodules',
+                         'tests/events/root_entry.c', 'modules/event/mirror.c', '-lm')
+            subprocess.run([program], check=True, timeout=10)
+
+
 class SceneViewFirst(unittest.TestCase):
     """Cull an event's still entity in a split frame's first picture, and leave the second step the cull before it."""
 

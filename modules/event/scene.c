@@ -203,17 +203,26 @@ static Float cull_distance(NJS_POINT3 *pos)
 
 static enum event_draw_kind draw_kind(struct event_entity *entity)
 {
+#ifdef NONMATCHING
+#else
     NJS_POINT3 pos;
+#endif
     Float distance;
 
     if (entity->object == NULL) {
         return EVENT_CULLED;
     }
     if (entity->motion != NULL) {
+#ifdef NONMATCHING
+        /* Leave the current motion and root entry for Ninja. Only a
+         * still entity takes the distance test below. */
+        event_motion_position(entity->motion, event_scene_frame, NULL);
+#else
         if (event_motion_position(entity->motion, event_scene_frame, &pos) ==
             FALSE) {
             pos = entity->position;
         }
+#endif
         if (entity->flags & EVENT_SHADOW_VOLUME) {
             return EVENT_MODIFIER_MOTION;
         }
