@@ -18,7 +18,7 @@ from pathlib import Path
 import split
 from support import MAKE, ROOT, SH_ELF as TOOLCHAIN
 from test_make import (COMMANDS, COMPILERS, DEFINED, LINUX, MACS, MOVED, PORT_GOALS, RAN, RELEASES, append, checkout,
-                       host, macos_sha256sum, make, replace, settle, stand_in, touch)
+                       host, macos_sha256sum, make, placing, replace, settle, stand_in, touch)
 
 # the toolchain's files make dc's stamps hash and its checks look for, by
 # their paths in SH_ELF
@@ -1359,6 +1359,36 @@ class Toolchain(unittest.TestCase):
 
 
 class Composition(unittest.TestCase):
+    def test_pictures_adds_the_recorder_and_rebuilds_only_its_three_callers_both_ways(self):
+        # Keep the port's rules for pace.c and the recorder. Give its two
+        # Kamui sources a place beside them in this one small resident.
+        kamui = ('sdk/ninja/kmsurfac_kamui_lib.c', 'sdk/ninja/interupt_kamui_lib.c')
+        callers = ('engine/dc/pace.c', *kamui)
+        recorder = 'engine/dc/pictures.c'
+        rules = ((ROOT / 'config/dreamcast.mk').read_text() + '\nDC_REPLACED :=\n'
+                 'DC_SOFDEC_LAYOUT :=\nDC_TERRAIN_LAYOUT :=\n'
+                 'DC_ADDED := $(filter 1st_read:engine/dc/pace.c 1st_read:engine/dc/pictures.c,$(DC_ADDED))\n')
+        files = {name: name + '\n' for name in (*callers, recorder)}
+        slots = placing(f'{kamui[0]} P 0x8c010100 0x8c010120\n{kamui[1]} P 0x8c010120 0x8c010140\n')
+        with stood_in({**SOURCES, **files, **slots, 'config/dreamcast.mk': rules,
+                       'config/images.mk': 'dc-disc: dc\n'}) as root:
+            initialized = False
+            for goal in ('dc', 'dc-pictures', 'dc'):
+                with self.subTest(goal=goal):
+                    recording = goal == 'dc-pictures'
+                    status, output = make(root, goal, SH_ELF)
+                    self.assertEqual(status, 0, output)
+                    linked = (root / 'build/dc/census/1st_read.o').read_text().splitlines()
+                    self.assertEqual(recorder in linked, recording)
+                    self.assertEqual('  gcc    src/main.c\n' in output, not initialized)
+                    initialized = True
+                    for name in ('src/main.c', *callers):
+                        if name in callers:
+                            self.assertIn(f'  gcc    {name}\n', output)
+                        receipt = (root / 'build/dc' / Path(name).with_suffix('.cmd')).read_text()
+                        self.assertEqual('-DPORT_PICTURES' in receipt.split(), recording and name in callers, name)
+                    settle(root)
+
     def test_compiles_a_replacement_in_its_sources_place_and_an_addition_into_its_images_census(self):
         composed = {'config/dreamcast.mk': 'DC_REPLACED := modules/stg13/b.src:engine/b.c\nDC_ADDED := stg13:engine/c.c\n',
                     'engine/b.c': 'b in C\n', 'engine/c.c': 'c\n'}

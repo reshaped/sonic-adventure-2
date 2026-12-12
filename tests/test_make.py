@@ -331,7 +331,7 @@ class Host(unittest.TestCase):
 
 # the goals a person types and the variables a person sets
 GOALS = {'all', 'check', 'relink', 'shift', 'offsets', 'test', 'lint', 'format', 'review', 'stub-includes',
-         'progress', 'source', 'clean', 'help', 'dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'accept'}
+         'progress', 'source', 'clean', 'help', 'dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'dc-pictures', 'accept'}
 VARIABLES = {'V', 'CC', 'PYTHON', 'WIBO', 'R08', 'R11', 'R13', 'R26', 'R32', 'SH_ELF', 'SH4ZAM', 'SOURCE', 'GDI', 'DISC_FILES',
              'REGION', 'HUNG', 'GRACE', 'DC_LTO_JOBS', 'FETCH_TIMEOUT'}
 
@@ -421,7 +421,7 @@ MATCHING_GOALS = ('all', 'check', 'offsets', 'progress', 'relink', 'shift', 'sou
 NO_SHC = ("the matching build needs Linux on x86, where wibo runs SHC's tools, and this is macOS; "
           'see README.md#build')
 # the port's goals, which build with GCC
-PORT_GOALS = ('dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc')
+PORT_GOALS = ('dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'dc-pictures')
 # the files lint reads besides the C, each empty
 LINT_INPUTS = {path: '' for path in ('.clang-format', '.clang-tidy', 'compile_flags.txt', 'config/intrinsics.h',
                                      'config/intrinsics_machine.h', 'config/asms.txt')}

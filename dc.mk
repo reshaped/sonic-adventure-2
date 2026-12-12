@@ -232,7 +232,7 @@ endif
 gcc_defines = $(addprefix -D,$(filter-out DREAMCAST,$(subst $(comma), ,$(patsubst -define=%,%,$(filter -define=%,$1)))))
 gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) \
 	$(call gcc_link_time,$1) $(call gcc_defines,$2) \
-	-frandom-seed=$1
+	-frandom-seed=$1$(if $(filter $1,$(DC_PICTURES)), -DPORT_PICTURES)
 # $(call compile,FLAGS,C) has GCC compile C to $@ under FLAGS. GCC runs in
 # the C locale with plain diagnostics, so its log reads the same on any
 # host. It writes the .d file as a .tmp, which replaces the last one once

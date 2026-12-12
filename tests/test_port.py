@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pictures
 from support import ROOT, compile_host
 
 SOURCES = ('engine/dc/port.c', 'engine/dc/pace.c', 'engine/dc/readout.c', 'engine/dc/wide.c',
@@ -54,13 +55,18 @@ class Vertex(ctypes.Structure):
 
 
 class Pictures(unittest.TestCase):
-    def test_a_pending_render_end_wins_on_the_timeout_blank(self):
+    def test_kamui_selects_the_first_of_a_pair_one_blank_after_the_pending_end(self):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / 'pictures'
-            compile_host(program, '-std=gnu17', '-O2', '-I.', '-Isrc',
-                         '-D_builtin_prefetch=__builtin_prefetch', 'sdk/ninja/kmsurfac_kamui_lib.c',
+            compile_host(program, '-std=gnu17', '-O2', '-I.', '-Isrc', '-DPORT_PICTURES',
+                         '-D_builtin_prefetch=__builtin_prefetch', *SOURCES, 'sdk/ninja/kmsurfac_kamui_lib.c',
                          'tests/port/pictures.c')
-            subprocess.run([program], check=True, timeout=10)
+            data = subprocess.check_output([program], timeout=10)
+        report = '\n'.join(pictures.report(data))
+        self.assertIn('picture 1  slot 0  first of pair', report)
+        self.assertIn('picture 2  slot 1  final', report)
+        self.assertIn('render end pending', report)
+        self.assertIn('1 selection from 4 display checks, 0 overflows, 0 recoveries, 3 holds', report)
 
 
 class Port(unittest.TestCase):
