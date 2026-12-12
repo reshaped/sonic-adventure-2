@@ -77,6 +77,16 @@ class GameBoundaries(unittest.TestCase):
                     subprocess.run([program], check=True)
 
 
+class MeshSelection(unittest.TestCase):
+    def test_world_order_and_resident_meshes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'mesh-selection'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-fsanitize=address,bounds',
+                         '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules', 'tests/collision/mesh_selection.c',
+                         '-lm')
+            subprocess.run([program], check=True)
+
+
 class MeshPoolOut(unittest.TestCase):
     """Update the collision meshes where the pool runs out of meshes partway."""
 
