@@ -44,6 +44,8 @@
  * zam_vec3_turn_zxy, in place of Ninja's matrices. for a vector shorter than
  * 10^38 they come near the shipped floats, as turn.h says */
 #include "engine/dc/turn.h"
+/* nearest_touched_within shares collision_nearest's distance test. */
+#include "system/math.h"
 #endif
 
 /* the steps of each player's past that past_pos and past_ang keep */
@@ -783,7 +785,15 @@ static struct task *nearest_touched_within(struct task *task, Angle ang,
         dz = hit_pos->z - pos->z;
         heading = (Angle)(atan2f(dx, dz) * ANGLE_PER_RADIAN);
         if (range >= angle_distance(ang, heading)) {
+#ifdef NONMATCHING
+            /* Two equally close hits can offer different actions.
+             * Keep the first on a rounded tie, as collision_nearest
+             * does. The inline njDistanceP2P estimate can split it. */
+            distance = nearest_distance(shz_vec3_distance_sqr(
+                shz_vec3_deref(pos), shz_vec3_deref(hit_pos)));
+#else
             distance = njDistanceP2P(pos, hit_pos);
+#endif
             if (least > distance) {
                 nearest = hit->task;
                 least = distance;

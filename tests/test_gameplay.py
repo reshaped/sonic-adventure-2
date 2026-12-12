@@ -72,6 +72,13 @@ class PlayerRepairs(unittest.TestCase):
         self.run_harness('ricochet.c', 'src/player/walker_weapons.c', ('struct ricochet', 'ricochet_draw'),
                          ('#define RICOCHET_',))
 
+    def test_first_touch_wins_an_offer_tie(self):
+        self.run_harness('offer.c', 'src/player/player.c',
+                         ('task_action_flags', 'nearest_touched_within', 'player_offer_flags', 'player_action_flags'),
+                         ('#define PLAYER_CHARACTER_8 ', '#define OFFER_RANGE ', '#define TOUCHED_FAR '),
+                         '-ffp-contract=off',
+                         more=[('turn.inc', 'src/system/util.c', ('angle_distance',), ())])
+
     def test_wall_slide_normal_takes_the_y_a_mech_s_step_left(self):
         # each local without an initializer starts as a pattern, so a y no path sets is no zero
         self.run_harness('wall_slide.c', 'src/player/player.c', ('player_slide_along_wall',), ('#define TURN_AWAY ',),
