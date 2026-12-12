@@ -18,6 +18,43 @@
  * and the Sint16 that takes the result drops them */
 #define SWAP16(w) ((((w) >> 8) & 0xff) | (((w) << 8) & ~0xff))
 
+#ifdef NONMATCHING
+/* Keep the decoder's two FMACs in order. A change in rounding feeds
+ * back into the next prediction even when neither sample clips. */
+static inline __attribute__((always_inline)) float
+adx_predict(float residual, float k0, float first, float k1, float second)
+{
+#ifdef DREAMCAST
+    return __builtin_fmaf(k1, second, __builtin_fmaf(k0, first, residual));
+#else
+    return k0 * first + k1 * second + residual;
+#endif
+}
+
+/* Even with zero history, a scale of 8192 and a code of 7 give 57344.
+ * Clip only the PCM and the two samples saved between calls. The next
+ * prediction within this call still uses all of 57344. */
+static inline Sint16 adx_q16_to_pcm(float x)
+{
+#ifdef DREAMCAST
+    Sint32 sample;
+
+    /* FTRC saturates at both ends of the signed word. Give GCC its
+     * FPUL result directly. A C cast outside that range is undefined. */
+    __asm__("ftrc %1,fpul" : "=y"(sample) : "f"(x));
+    return (Sint16)(sample >> ADX_FRAC_BITS);
+#else
+    if (x >= 2147483648.0F) {
+        return 32767;
+    }
+    if (x <= -2147483648.0F) {
+        return -32768;
+    }
+    return (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+#endif
+}
+#endif
+
 Sint32 ADX_DecodeMonoFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
                            Sint16 k0, Sint16 k1)
 {
@@ -48,19 +85,19 @@ Sint32 ADX_DecodeMonoFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
             Uint32 code = *in++;
             float x;
 
-            x = (c0 * newer) + (c1 * older) + (scale * qtbl[code >> 4]);
+            x = adx_predict(scale * qtbl[code >> 4], c0, newer, c1, older);
             older = newer;
             newer = x;
-            *out++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+            *out++ = adx_q16_to_pcm(x);
 
-            x = (c0 * newer) + (c1 * older) + (scale * qtbl[code & 15]);
+            x = adx_predict(scale * qtbl[code & 15], c0, newer, c1, older);
             older = newer;
             newer = x;
-            *out++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+            *out++ = adx_q16_to_pcm(x);
         }
     }
-    dly[0] = (Sint16)((Sint32)newer >> ADX_FRAC_BITS);
-    dly[1] = (Sint16)((Sint32)older >> ADX_FRAC_BITS);
+    dly[0] = adx_q16_to_pcm(newer);
+    dly[1] = adx_q16_to_pcm(older);
     return nblk;
 #else
     /* @hack spelling: the locals declared in this order, where the order of
@@ -159,15 +196,15 @@ Sint32 ADX_DecodeSteFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
             Uint32 code = *in++;
             float x;
 
-            x = (c0 * newer_l) + (c1 * older_l) + (scale * qtbl[code >> 4]);
+            x = adx_predict(scale * qtbl[code >> 4], c0, newer_l, c1, older_l);
             older_l = newer_l;
             newer_l = x;
-            *outl++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+            *outl++ = adx_q16_to_pcm(x);
 
-            x = (c0 * newer_l) + (c1 * older_l) + (scale * qtbl[code & 15]);
+            x = adx_predict(scale * qtbl[code & 15], c0, newer_l, c1, older_l);
             older_l = newer_l;
             newer_l = x;
-            *outl++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+            *outl++ = adx_q16_to_pcm(x);
         }
 
         header = ((Uint32)in[0] << 8) | in[1];
@@ -180,21 +217,21 @@ Sint32 ADX_DecodeSteFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
             Uint32 code = *in++;
             float x;
 
-            x = (c0 * newer_r) + (c1 * older_r) + (scale * qtbl[code >> 4]);
+            x = adx_predict(scale * qtbl[code >> 4], c0, newer_r, c1, older_r);
             older_r = newer_r;
             newer_r = x;
-            *outr++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+            *outr++ = adx_q16_to_pcm(x);
 
-            x = (c0 * newer_r) + (c1 * older_r) + (scale * qtbl[code & 15]);
+            x = adx_predict(scale * qtbl[code & 15], c0, newer_r, c1, older_r);
             older_r = newer_r;
             newer_r = x;
-            *outr++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+            *outr++ = adx_q16_to_pcm(x);
         }
     }
-    dlyl[0] = (Sint16)((Sint32)newer_l >> ADX_FRAC_BITS);
-    dlyl[1] = (Sint16)((Sint32)older_l >> ADX_FRAC_BITS);
-    dlyr[0] = (Sint16)((Sint32)newer_r >> ADX_FRAC_BITS);
-    dlyr[1] = (Sint16)((Sint32)older_r >> ADX_FRAC_BITS);
+    dlyl[0] = adx_q16_to_pcm(newer_l);
+    dlyl[1] = adx_q16_to_pcm(older_l);
+    dlyr[0] = adx_q16_to_pcm(newer_r);
+    dlyr[1] = adx_q16_to_pcm(older_r);
     return pairs * 2;
 #else
     /* @hack spelling: the locals declared in this order, where the order of

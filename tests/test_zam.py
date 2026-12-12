@@ -928,6 +928,10 @@ class Machine(sh4.Machine):
 
     do_shal = do_shll
 
+    def do_swap_w(self, source, target):
+        value = self.value(source)
+        self.arithmetic(target, (value << 16) | (value >> 16))
+
     def do_swap_b(self, source, target):
         value = self.value(source)
         self.arithmetic(target, (value & 0xffff0000) | ((value & 0xff) << 8) | ((value >> 8) & 0xff))
@@ -3454,6 +3458,54 @@ class Arcs(Specials):
             self.r[n] = signed(self.r[n]) >> 1 + (~count & 31) & 0xffffffff
         else:
             self.r[n] = self.r[n] << (count & 31) & 0xffffffff
+
+
+class AdxPcm(unittest.TestCase):
+    def test_predict_with_the_full_sample_and_saturate_both_outputs(self):
+        toolchain()
+        with tempfile.TemporaryDirectory() as scratch:
+            for level in LEVELS:
+                obj = Path(scratch) / 'adx.o'
+                self.assertIsNone(compile_sh4(obj, 'sdk/sofdec/adx_dcd3.c', level))
+                code, memory, names = linked(obj, set())
+                for channels, name in enumerate(('ADX_DecodeMonoFloat', 'ADX_DecodeSteFloat'), 1):
+                    run = Machine(None)
+                    run.code, run.memory = code, dict(memory)
+                    data, left, right, delay = V1, V2, V2 + 64, V2 + 128
+                    run.r[15] = STACK
+                    for i in range(16):
+                        run.store(names['_AdxQtblFloat'] + i * 4, bits((i if i < 8 else i - 16) * 65536))
+                    args = ([right, delay + 4] if channels == 2 else []) + [2048, 0]
+                    for i, arg in enumerate(args):
+                        run.store(STACK + 4 * i, arg)
+                    run.store(delay, 0)
+                    run.store(delay + 4, 0)
+                    # A scale of 8192 overflows Q16 on the first sample. Half the full prediction
+                    # comes through on the second. The last byte clips both saved samples.
+                    for offset, nibble in ((0, 7), (18, 8)):
+                        run.store_sized(data + offset, 0xff1f, 2)
+                        run.store_sized(data + offset + 2, nibble << 4, 1)
+                        for i in range(3, 17):
+                            run.store_sized(data + offset + i, 0, 1)
+                        run.store_sized(data + offset + 17, nibble * 17, 1)
+                    self.assertEqual(run.run(names[name], (data, channels, left, delay)), channels)
+                    self.assertEqual(run.load_sized(left, 4), 0x70007fff)
+                    self.assertEqual(run.load_sized(delay, 4), 0x7fff7fff)
+                    if channels == 2:
+                        self.assertEqual(run.load_sized(right, 4), 0x80008000)
+                        self.assertEqual(run.load_sized(delay + 4, 4), 0x80008000)
+
+                    # With unit gain and nonzero history, reversing the two FMACs for the low nibble
+                    # moves sample 25 by one.
+                    block = bytes.fromhex('0000 4965 edac b922 c6f0 3b5d 788d db65 906b')
+                    for i, byte in enumerate(block * channels):
+                        run.store_sized(data + i, byte, 1)
+                    run.store(delay, 0x1583bcb0)
+                    run.store(delay + 4, 0x1583bcb0)
+                    run.store(STACK + 4 * (len(args) - 2), 7334)
+                    run.store(STACK + 4 * (len(args) - 1), -3284)
+                    self.assertEqual(run.run(names[name], (data, channels, left, delay)), channels)
+                    self.assertEqual(run.load_sized(left + 2 * 25, 2), 0x8197)
 
 
 class NinjaFraction(unittest.TestCase):

@@ -41,6 +41,14 @@ class Repairs(unittest.TestCase):
     def test_wav_header_cut_inside_an_id(self):
         self.run_harness('tests/sofdec/wav_scan.c', 'sdk/sofdec')
 
+    def test_adx_saturates_samples_and_saved_history(self):
+        self.run_harness('tests/sofdec/adx_pcm.c', 'sdk/sofdec', '-fsanitize=float-cast-overflow',
+                         '-fno-sanitize-recover=all', 'sdk/sofdec/adx_dcd3.c', 'sdk/sofdec/adx_qtbl.c')
+
+    def test_adx_steps_across_a_trap(self):
+        self.run_harness('tests/sofdec/adx_steps.c', 'sdk/sofdec', '-I.', 'sdk/sofdec/adx_dcd3.c',
+                         'sdk/sofdec/adx_qtbl.c', 'sdk/middleware/sj_utl.c')
+
     def test_ahx_header_of_three_channels(self):
         self.run_harness('tests/sofdec/ahx_channels.c', 'sdk/sofdec')
 
