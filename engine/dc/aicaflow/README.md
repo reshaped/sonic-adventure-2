@@ -236,6 +236,15 @@ Shinobi has no threads, so a wait inside AICAflow holds the game for its
 length: up to a second in `afx_init()`, and a few milliseconds when a DSP
 scene loads.
 
+`syG2Write` locks the bus for each call: it masks interrupts, suspends the
+G2 DMA channels and waits for the FIFOs. `aicaflow.mk` builds AICAflow with
+`AFX_HOST_G2_LOCK=1`, so where AICAflow has that switch (dfchil/AICAflow#58)
+it locks the bus once for a command's words through
+`aicaflow_shinobi.c`'s `afx_host_g2_lock()`, which writes the channels'
+suspend registers itself. On a console that took a command from about 0.1 ms
+to about 0.03 ms. An AICAflow without the switch ignores it, and writes each
+word through `syG2Write`.
+
 ## Checked on a Dreamcast
 
 - The game: the title screen and the attract demo play ADX's music and
