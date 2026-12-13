@@ -10,7 +10,10 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
 - ADX's music, voices and movie sound play through AICAflow's stream channels,
   by the middleware's sound buffer table (`mw_afx.c`). A full-screen movie's
   loop waits on no frame, so the player's server (`mwPlyExecServer`,
-  `sdk/middleware/mwply.c`) runs AICAflow's work for it.
+  `sdk/middleware/mwply.c`) runs AICAflow's work for it. When the renderer
+  runs dry and moves on to the play position, the stream goes on from its
+  next write, as the hardware's ring did, and the readout's sound page counts
+  it as a gap.
 - The game's calls of the SDK's sound library go to stand-ins
   (`aicaflow_sound.c`). They start AICAflow, upload the game's sound banks to
   sound memory through it, and keep the ports' state.
@@ -200,7 +203,8 @@ return, 3 dB a step as the chip's would, and 0 silences them:
 
 - A voice's total level gains 8 of its 0.375 dB steps a step (`sfx.c`).
 - A stream's gain falls 3 dB a step with its volume (`mw_afx.c`), from the
-  sound buffers' next pass.
+  sound buffers' next pass. Its gain halves every 6 dB the renderer's volume
+  and the master volume take off, and 48 dB down is silent.
 - Each of the effect's returns falls a level a step, and the program goes in
   again with them (`fx_program.c`).
 

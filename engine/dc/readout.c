@@ -249,16 +249,17 @@ static void tasks_write(void)
 }
 
 #ifdef AICAFLOW_SOUND
-/* write the sound page's lines: the rate, the streams' underruns, skips and
- * refused calls, and AICAflow's start-up and the banks it uploaded and
- * failed, since boot */
+/* write the sound page's lines: the rate, the streams' underruns, skips,
+ * refused calls and gaps, and AICAflow's start-up and the banks it uploaded
+ * and failed, since boot */
 static void sound_write(void)
 {
     strcpy(sound_lines[0], fps_line);
-    sprintf(sound_lines[1], "UND %u SKP %u REF %u",
+    sprintf(sound_lines[1], "UND %u SKP %u REF %u GAP %u",
             (unsigned)at_most(afx_mw_counts.underruns, 999),
             (unsigned)at_most(afx_mw_counts.skips, 999),
-            (unsigned)at_most(afx_mw_counts.refused, 999));
+            (unsigned)at_most(afx_mw_counts.refused, 999),
+            (unsigned)at_most(afx_mw_counts.gaps, 999));
     sprintf(sound_lines[2], "AFX %u MS BANKS %u FAIL %u",
             (unsigned)at_most(afx_mw_counts.init_ms, 9999),
             (unsigned)at_most(afx_mw_counts.uploads, 999),

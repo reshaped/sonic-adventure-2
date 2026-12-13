@@ -19,6 +19,12 @@
  * frames played, modulo the ring, are the play position, as the hardware's
  * were.
  *
+ * when the renderer runs dry, the play position passes what it wrote, and it
+ * moves on to write at the play position (mw_rna.c's mwlRnaAddRdPos). the
+ * hardware had played its ring's old data meanwhile, as the stream has
+ * played its own, so what lies between goes nowhere: the stream goes on with
+ * the renderer's next write, and the sound stays on time.
+ *
  * the renderer runs in ADX's server: in the vertical blank's interrupt, or
  * in a wait of the main loop's (adx_inis.c's ADXT_ExecIdleServer), never in
  * both at once. afx_stream_write and afx_stream_played take no lock, and
@@ -44,7 +50,7 @@
 /* AICAflow's rings: twice the renderer's, so all it has unplayed fits with
  * room to spare */
 #define STREAM_FRAMES (2 * RING_SAMPLES)
-/* the gain of a volume, in steps of 60 tenths of a decibel */
+/* the tenths of a decibel that halve a stream's gain */
 #define GAIN_STEP 60
 /* the master volume's step, in tenths of a decibel, and its most */
 #define MASTER_STEP 30
@@ -79,6 +85,10 @@ struct afx_mw_sb {
      * ring's power of two divides */
     Uint32 written[MW_SB_CHAN_MAX];
     Uint32 sent;
+    /* while playing, after the renderer ran dry and moved on past what the
+     * stream has played: where its writes resume, from the play's start */
+    Uint32 resync;
+    Bool resyncing;
     afx_stream_t *stream;
     /* the open stream's channels and rate */
     Sint32 stream_chan;
@@ -155,6 +165,38 @@ static void send(struct afx_mw_sb *sb)
         }
         sb->sent += (Uint32)taken;
     }
+}
+
+/* the frames the stream has played, from the play's start */
+static Uint32 played(struct afx_mw_sb *sb)
+{
+    Sint32 mask = held();
+    Uint32 frames = (Uint32)afx_stream_played(sb->stream);
+
+    set_imask(mask);
+    return frames;
+}
+
+/* drop what the stream hasn't been given up to where the renderer's writes
+ * resumed, where every channel has data from there */
+static void resync(struct afx_mw_sb *sb)
+{
+    Sint32 i;
+
+    if (!sb->resyncing) {
+        return;
+    }
+    sb->resyncing = FALSE;
+    if ((Sint32)(sb->resync - sb->sent) <= 0) {
+        return;
+    }
+    for (i = 0; i < sb->num_chan; i++) {
+        if ((Sint32)(sb->written[i] - sb->resync) < 0) {
+            return;
+        }
+    }
+    afx_mw_counts.gaps++;
+    sb->sent = sb->resync;
 }
 
 static void sb_nothing(void *obj)
@@ -257,17 +299,12 @@ static void sb_set_num_chan(void *mwsnd, Sint32 nch)
 static Sint32 sb_get_play_pos(void *mwsnd, Sint32 ch)
 {
     struct afx_mw_sb *sb = mwsnd;
-    Sint32 mask;
-    Sint32 frames;
 
     (void)ch;
     if (!sb->playing) {
         return 0;
     }
-    mask = held();
-    frames = (Sint32)afx_stream_played(sb->stream);
-    set_imask(mask);
-    return ring_index(frames);
+    return ring_index((Sint32)played(sb));
 }
 
 static void sb_set_sfreq(void *mwsnd, Sint32 sfreq)
@@ -294,17 +331,12 @@ static Sint32 sb_get_bit_per_smpl(void *mwsnd)
 }
 
 /* a volume from MW_SB_VOL_MIN to 0, in tenths of a decibel, as AICAflow's
- * linear gain from 0 to 255 */
+ * linear gain from 0 to 255: 255 * 10^(-x/200) for x tenths down, halved
+ * every GAIN_STEP and straight between. 48 dB down and more is silent */
 static uint8_t gain_of(Sint32 vol)
 {
-    /* 255 * 10^(-x/200), for x from 0 in steps of GAIN_STEP */
-    static const uint8_t steps[] = {255, 180, 128, 90, 64, 45, 32, 23,
-                                    16,  11,  8,   6,  4,  3,  2,  1};
     Sint32 down = -vol;
-    Sint32 step;
-    Sint32 rest;
     Sint32 high;
-    Sint32 low;
 
     if (down <= 0) {
         return 255;
@@ -312,14 +344,9 @@ static uint8_t gain_of(Sint32 vol)
     if (down >= -MW_SB_VOL_MIN) {
         return 0;
     }
-    step = down / GAIN_STEP;
-    rest = down % GAIN_STEP;
-    if (step >= (Sint32)sizeof(steps) - 1) {
-        return 1;
-    }
-    high = steps[step];
-    low = steps[step + 1];
-    return (uint8_t)(high - (high - low) * rest / GAIN_STEP);
+    high = 255 >> (down / GAIN_STEP);
+    return (uint8_t)(high -
+                     (high - (high >> 1)) * (down % GAIN_STEP) / GAIN_STEP);
 }
 
 static void sb_set_vol(void *mwsnd, Sint32 vol)
@@ -370,7 +397,8 @@ static void sb_get_ex_prm(void *mwsnd, Sint32 kind, Sint32 *a, Sint32 *b)
 /* copy channel ch's nsmpl samples to its ring at ofs. while playing, a
  * range that doesn't start where the channel's last one ended moves the
  * channel's count on to it, so that what the ring held in between plays
- * too, as the hardware's would */
+ * too, as the hardware's would, unless the play position has passed it:
+ * then the stream has played it already */
 static void sb_trns(void *mwsnd, Sint32 ch, Sint32 ofs, void *src, Sint32 nsmpl)
 {
     struct afx_mw_sb *sb = mwsnd;
@@ -389,9 +417,17 @@ static void sb_trns(void *mwsnd, Sint32 ch, Sint32 ofs, void *src, Sint32 nsmpl)
     if (ofs != expected) {
         afx_mw_counts.skips++;
         sb->written[ch] += ring_index(ofs - expected);
+        /* the renderer ran dry and moved on to the play position: the
+         * stream goes on from this write */
+        if ((Sint32)(sb->written[ch] - played(sb)) <= 0 &&
+            (!sb->resyncing || (Sint32)(sb->written[ch] - sb->resync) < 0)) {
+            sb->resync = sb->written[ch];
+            sb->resyncing = TRUE;
+        }
     }
     sb->written[ch] += nsmpl;
     if (ch == sb->num_chan - 1) {
+        resync(sb);
         send(sb);
     }
 }
@@ -562,6 +598,7 @@ static void start(struct afx_mw_sb *sb)
         sb->written[i] = sb->end[i];
     }
     sb->sent = 0;
+    sb->resyncing = FALSE;
     send(sb);
     set_imask(mask);
     if (afx_stream_start(sb->stream) != 0) {

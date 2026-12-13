@@ -22,6 +22,9 @@ struct afx_mw_counts {
     Uint32 init_ms; /* how long AICAflow took to start */
     Uint32 refused; /* stream calls that failed */
     Uint32 skips; /* writes not where the renderer's last one ended */
+    /* times a stream went on from the renderer's write, past what it had
+     * played, after the renderer ran dry */
+    Uint32 gaps;
     Uint32 underruns; /* times a stream played past its data */
     Uint32 uploads; /* banks uploaded to sound memory */
     Uint32 upload_failures; /* banks that found no room or failed */
