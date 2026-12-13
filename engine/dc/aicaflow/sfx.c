@@ -165,6 +165,8 @@ enum { VOICE_FREE, VOICE_START, VOICE_ON, VOICE_RELEASE };
 #define SEND_DIRECT 0x04
 #define SEND_MIX 0x08
 #define SEND_DSP 0x10
+/* the voice's first patch, which sends each field whatever it last sent */
+#define SEND_FIRST 0x20
 #define SEND_ALL (SEND_PITCH | SEND_DIRECT | SEND_MIX | SEND_DSP)
 
 /* what a frame's call of AICAflow came to: go on, or wait for the next
@@ -243,6 +245,11 @@ struct voice {
     uint8_t bend_up;
     uint8_t bend_down;
     uint8_t dsp_send; /* the DSP_SEND word, as the note found its port */
+    /* the PITCH and MIX words the voice last sent, which a controller's
+     * patch often gives again: a bend the voice's range ignores, or a
+     * volume where the curve's step holds */
+    uint16_t pitch_sent;
+    uint16_t mix_sent;
 };
 
 /* 2 to the power i/48, in 65536ths, for i from 0 to 48 */
@@ -308,7 +315,11 @@ static struct sequences sequence_banks[BANKS] = {
     [0 ... BANKS - 1] = {.number = -1}};
 static struct channel channels[SFX_PORTS][SFX_CHANNELS] = {
     [0 ... SFX_PORTS - 1] = {[0 ... SFX_CHANNELS - 1] = CHANNEL_RESET}};
-static struct voice voices[VOICES];
+/* a voice to a cache line, 32 bytes */
+static struct voice voices[VOICES] __attribute__((aligned(32)));
+/* one past the last voice that isn't free: the frame and the controllers
+ * look at no voice from it on, and at none in a frame without sound */
+static int voices_top;
 static int mono;
 /* the master volume's fall, in the total level's steps */
 static int master_fall;
@@ -664,7 +675,7 @@ static struct voice *voice_victim(uint8_t priority, int started)
     struct voice *found = NULL;
     int i;
 
-    for (i = 0; i < VOICES; i++) {
+    for (i = 0; i < voices_top; i++) {
         struct voice *voice = &voices[i];
 
         if (voice->state == VOICE_FREE || voice->priority > priority ||
@@ -686,6 +697,9 @@ static struct voice *voice_take(uint8_t priority)
 
     for (i = 0; i < VOICES; i++) {
         if (voices[i].state == VOICE_FREE) {
+            if (i >= voices_top) {
+                voices_top = i + 1;
+            }
             return &voices[i];
         }
     }
@@ -745,7 +759,7 @@ static void voices_release(int port, int channel, int key)
     uint32_t now = now_ms();
     int i;
 
-    for (i = 0; i < VOICES; i++) {
+    for (i = 0; i < voices_top; i++) {
         struct voice *voice = &voices[i];
 
         if (voice->state != VOICE_FREE && voice->port == port &&
@@ -826,7 +840,7 @@ static void channel_send(int port, int channel, uint8_t send)
 {
     int i;
 
-    for (i = 0; i < VOICES; i++) {
+    for (i = 0; i < voices_top; i++) {
         struct voice *voice = &voices[i];
 
         if (voice->state != VOICE_FREE && (port < 0 || voice->port == port) &&
@@ -964,6 +978,8 @@ static int voice_patch(struct voice *voice)
 {
     static const uint8_t muted[32] = {1};
     uint16_t values[4];
+    uint16_t pitch = 0;
+    uint16_t mix = 0;
     uint32_t mask = 0;
     int count = 0;
     int result;
@@ -980,8 +996,11 @@ static int voice_patch(struct voice *voice)
     }
     /* in the fields' order, as afx_instance_patch takes them */
     if (voice->send & SEND_PITCH) {
-        mask |= 1U << AFX_FIELD_PITCH;
-        values[count++] = pitch_word(voice_cents(voice));
+        pitch = pitch_word(voice_cents(voice));
+        if (pitch != voice->pitch_sent || (voice->send & SEND_FIRST)) {
+            mask |= 1U << AFX_FIELD_PITCH;
+            values[count++] = pitch;
+        }
     }
     if (voice->send & SEND_DSP) {
         mask |= 1U << AFX_FIELD_DSP_SEND;
@@ -992,19 +1011,29 @@ static int voice_patch(struct voice *voice)
         values[count++] = voice_direct(voice);
     }
     if (voice->send & SEND_MIX) {
-        mask |= 1U << AFX_FIELD_MIX;
-        values[count++] = voice_mix(voice);
+        mix = voice_mix(voice);
+        if (mix != voice->mix_sent || (voice->send & SEND_FIRST)) {
+            mask |= 1U << AFX_FIELD_MIX;
+            values[count++] = mix;
+        }
     }
     if (mask == 0) {
+        voice->send = 0;
         return GO_ON;
     }
     result = afx_instance_patch(voice->instance, 0, mask, values);
     if (result != 0) {
         return voice_result(voice, result);
     }
+    if (voice->send & SEND_PITCH) {
+        voice->pitch_sent = pitch;
+    }
+    if (voice->send & SEND_MIX) {
+        voice->mix_sent = mix;
+    }
     /* a one-shot ends as its pitch plays its sample out: a new pitch moves
      * its end no sooner */
-    if ((voice->send & SEND_PITCH) && voice->state == VOICE_ON &&
+    if ((mask & (1U << AFX_FIELD_PITCH)) && voice->state == VOICE_ON &&
         !(voice_split(voice)->flags & SPLIT_LOOPS)) {
         uint32_t end = deadline(
             now_ms(), sample_ms(voice_split(voice), voice_cents(voice)));
@@ -1047,7 +1076,7 @@ static int voice_start(struct voice *voice, uint32_t now)
     }
     voice->instance = instance;
     voice->state = VOICE_ON;
-    voice->send |= SEND_ALL;
+    voice->send |= SEND_ALL | SEND_FIRST;
     result = voice_patch(voice);
     /* the flow starts a tick after its activation, unpatched where the queue
      * took no patch: stop it, and start again the next frame */
@@ -1061,20 +1090,25 @@ static int voice_start(struct voice *voice, uint32_t now)
 
 void afx_sfx_frame(void)
 {
-    uint32_t now = now_ms();
+    uint32_t now;
     uint32_t count = 0;
     int blocked = 0;
     int i;
 
+    if (voices_top == 0) {
+        afx_sfx_counts.voices = 0;
+        return;
+    }
+    now = now_ms();
     /* first the voices whose time is up, whose channels the starts may take */
-    for (i = 0; i < VOICES; i++) {
+    for (i = 0; i < voices_top; i++) {
         struct voice *voice = &voices[i];
 
         if (voice->end != 0 && passed(now, voice->end)) {
             voice_stop(voice);
         }
     }
-    for (i = 0; i < VOICES && !blocked; i++) {
+    for (i = 0; i < voices_top && !blocked; i++) {
         struct voice *voice = &voices[i];
 
         if (voice->state == VOICE_START) {
@@ -1083,7 +1117,10 @@ void afx_sfx_frame(void)
             blocked = voice_patch(voice) == BLOCKED;
         }
     }
-    for (i = 0; i < VOICES; i++) {
+    while (voices_top > 0 && voices[voices_top - 1].state == VOICE_FREE) {
+        voices_top--;
+    }
+    for (i = 0; i < voices_top; i++) {
         count += voices[i].state != VOICE_FREE;
     }
     afx_sfx_counts.voices = count;
