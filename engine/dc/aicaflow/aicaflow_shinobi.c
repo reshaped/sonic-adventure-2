@@ -124,41 +124,43 @@ void afx_host_g2_write_32(uintptr_t address, uint32_t value)
 #define G2_DMA_SUSPEND(channel)                                                \
     (*(volatile Uint32 *)(0xa05f781cU + 0x20U * (Uint32)(channel)))
 #define G2_DMA_SUSPENDED 1U
-/* the lock's state: the interrupt mask in its low bits, and above them a bit
- * for each channel already suspended */
-#define G2_MASK_BITS 0xfU
-#define G2_CHANNELS_SHIFT 4
+/* the FIFO status that syG2FifoWaitEmpty and syG2AicaFifoWaitEmpty poll
+ * (sy_g2_work.h): G2_FIFO_BUS is set while the bus's FIFO holds a write,
+ * G2_FIFO_AICA while the sound chip's does, and G2_FIFO_SH4 while the CPU's
+ * does, which KOS's g2_lock waits for too (dc/fifo.h) */
+#define G2_FIFO_STATUS (*(volatile Uint32 *)0xa05f688cU)
+#define G2_FIFO_AICA 0x01U
+#define G2_FIFO_BUS 0x10U
+#define G2_FIFO_SH4 0x20U
 
 /* the bus's lock for a run of AICAflow's raw accesses, a command's words
- * among them (platform_shim.h): every interrupt masked, every DMA channel
- * suspended and the bus's FIFO empty, which syG2Write makes for each word */
+ * among them (platform_shim.h), as KOS's g2_lock: every interrupt masked,
+ * every DMA channel suspended and the bus's FIFO empty. the lock keeps no
+ * channel's state: AICAflow never nests it, and in this program only
+ * syG2Read and syG2Write suspend the channels, which they resume before they
+ * return. the state is the interrupt mask */
 afx_host_g2_state_t afx_host_g2_lock(void)
 {
     afx_host_g2_state_t state = (afx_host_g2_state_t)get_imask();
-    int channel;
 
     set_imask(IMASK_ALL);
-    for (channel = 0; channel < SY_G2_DMA_NUM; channel++) {
-        if (G2_DMA_SUSPEND(channel) & G2_DMA_SUSPENDED) {
-            state |= 1U << (G2_CHANNELS_SHIFT + channel);
-        }
-        G2_DMA_SUSPEND(channel) = G2_DMA_SUSPENDED;
+    G2_DMA_SUSPEND(0) = G2_DMA_SUSPENDED;
+    G2_DMA_SUSPEND(1) = G2_DMA_SUSPENDED;
+    G2_DMA_SUSPEND(2) = G2_DMA_SUSPENDED;
+    G2_DMA_SUSPEND(3) = G2_DMA_SUSPENDED;
+    while (G2_FIFO_STATUS & (G2_FIFO_SH4 | G2_FIFO_BUS)) {
     }
-    syG2FifoWaitEmpty();
     return state;
 }
 
-/* each channel the lock suspended resumes, and the mask comes back */
+/* the channels resume, and the mask comes back */
 void afx_host_g2_unlock(afx_host_g2_state_t state)
 {
-    int channel;
-
-    for (channel = 0; channel < SY_G2_DMA_NUM; channel++) {
-        if (!(state & (1U << (G2_CHANNELS_SHIFT + channel)))) {
-            G2_DMA_SUSPEND(channel) = 0;
-        }
-    }
-    set_imask((Sint32)(state & G2_MASK_BITS));
+    G2_DMA_SUSPEND(0) = 0;
+    G2_DMA_SUSPEND(1) = 0;
+    G2_DMA_SUSPEND(2) = 0;
+    G2_DMA_SUSPEND(3) = 0;
+    set_imask((Sint32)state);
 }
 
 uint32_t afx_host_g2_read_32_raw(uintptr_t address)
@@ -171,11 +173,12 @@ void afx_host_g2_write_32_raw(uintptr_t address, uint32_t value)
     *(volatile uint32_t *)address = value;
 }
 
-/* as syG2Write waits before every eighth word to sound memory */
+/* as syG2Write waits before every eighth word to sound memory, for the bus's
+ * FIFO and the sound chip's, which one status register shows */
 void afx_host_g2_fifo_wait(void)
 {
-    syG2FifoWaitEmpty();
-    syG2AicaFifoWaitEmpty();
+    while (G2_FIFO_STATUS & (G2_FIFO_BUS | G2_FIFO_AICA)) {
+    }
 }
 #endif
 
