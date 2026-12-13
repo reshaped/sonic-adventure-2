@@ -62,8 +62,14 @@ static void (*irq_unmask)(uint16_t);
 static volatile int irq_pending;
 static int polling;
 
+/* syTmrGetCount's count is 1.28 microseconds: 3125 of them are 4 ms */
+#define TIMER_COUNTS_4MS 3125
+/* the most counts that timer_rest takes at once, 2^20 ms */
+#define TIMER_CHUNK (TIMER_COUNTS_4MS << 18)
 static Uint32 timer_last;
-static uint64_t timer_counts;
+static uint64_t timer_ms;
+/* the counts since timer_ms, in quarters, under TIMER_COUNTS_4MS */
+static Uint32 timer_rest;
 
 int afx_shinobi_init(void)
 {
@@ -387,22 +393,33 @@ void afx_host_thd_pass(void)
     afx_host_poll();
 }
 
-/* the milliseconds since syTmrInit(). a count is 1.28 microseconds, and the
- * 32 bits of them wrap in 91 minutes, so a longer gap between two calls
- * loses time. AICAflow measures only waits of a second or less */
+/* the milliseconds since syTmrInit(). the 32 bits of syTmrGetCount's counts
+ * wrap in 91 minutes, so a longer gap between two calls loses time. AICAflow
+ * measures only waits of a second or less. the counts go into the
+ * milliseconds in 32 bits, where a 64-bit division by 100000 was a call of
+ * hundreds of cycles: the SH-4 divides by TIMER_COUNTS_4MS with a multiply */
 uint64_t afx_host_timer_ms_gettime64(void)
 {
     Sint32 mask = get_imask();
-    uint64_t counts;
+    uint64_t ms;
     Uint32 now;
+    Uint32 counts;
 
     set_imask(IMASK_ALL);
     now = syTmrGetCount();
-    timer_counts += syTmrDiffCount(timer_last, now);
+    counts = syTmrDiffCount(timer_last, now);
     timer_last = now;
-    counts = timer_counts;
+    /* a gap past 2^30 counts, 23 minutes, would pass 32 bits in quarters */
+    while (counts >= TIMER_CHUNK) {
+        counts -= TIMER_CHUNK;
+        timer_ms += 4U << 18;
+    }
+    timer_rest += counts * 4;
+    timer_ms += timer_rest / TIMER_COUNTS_4MS;
+    timer_rest %= TIMER_COUNTS_4MS;
+    ms = timer_ms;
     set_imask(mask);
-    return counts * 128 / 100000;
+    return ms;
 }
 
 void afx_host_thd_sleep(uint32_t milliseconds)

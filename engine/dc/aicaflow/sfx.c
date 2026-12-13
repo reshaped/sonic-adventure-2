@@ -572,22 +572,37 @@ static uint32_t release_ms(const struct split *split, int32_t cents)
 }
 
 /* how long the split's sample plays at a pitch of cents, with its slack.
- * the pitch holds to the chip's eight octaves either way, as pitch_word's */
+ * the pitch holds to the chip's eight octaves either way, as pitch_word's.
+ * all in 32 bits, which the SH-4 divides by a constant with a multiply and
+ * by a variable in a call far shorter than a 64-bit division's: the
+ * sample's milliseconds at the chip's rate, in 65536ths, then those at the
+ * pitch's ratio and octave, at most a millisecond short */
 static uint32_t sample_ms(const struct split *split, int32_t cents)
 {
     int32_t octave;
-    uint64_t rate = (uint64_t)RATE * cents_ratio(cents, &octave);
+    uint32_t ratio = cents_ratio(cents, &octave);
+    /* loop_end * 65536 * 1000 / RATE, its 1000 / RATE as 40960 / 441 and 16:
+     * at most 2^27, where the 65535 samples' product would pass 2^32 */
+    uint32_t whole = (uint32_t)split->loop_end * 40960;
+    uint32_t sixteenths = whole / 441 * 16 + whole % 441 * 16 / 441;
+    uint32_t ms;
 
     if (octave < -8) {
-        rate = (uint64_t)RATE * ONE;
+        ratio = ONE;
         octave = -8;
     } else if (octave > 7) {
-        rate = (uint64_t)RATE * 2 * ONE;
+        ratio = 2 * ONE;
         octave = 7;
     }
-    rate = octave >= 0 ? rate << octave : rate >> -octave;
-    return (uint32_t)(((uint64_t)split->loop_end << 16) * 1000 / rate) +
-           ONE_SHOT_SLACK_MS;
+    if (octave >= 0) {
+        ms = sixteenths / (ratio << octave);
+    } else {
+        /* the octaves down multiply the quotient and its remainder apart,
+         * since the sixteenths times 256 would pass 2^32 */
+        ms = (sixteenths / ratio << -octave) +
+             (sixteenths % ratio << -octave) / ratio;
+    }
+    return ms + ONE_SHOT_SLACK_MS;
 }
 
 static void voice_free(struct voice *voice)
