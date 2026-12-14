@@ -21,7 +21,7 @@ AF_INCLUDES := -I$(AF)/host/shim -I$(AF)/sh4/include -I$(AF)/include -I$(AF)/for
 	-I$(AF)/splash/src -I$(AF)/splash/generated
 # the SH4 library's sources, less dsp_prefabs.c, which only the splash calls
 AF_SOURCES := $(addprefix $(AF)/sh4/src/,allocator.c bank.c dma.c dsp.c dsp_scene.c flow.c instance.c \
-	ipc.c scene.c stream.c) $(AF)/format/src/codec.c $(AF)/common/firmware.c
+	ipc.c scene.c seek.c stream.c) $(AF)/format/src/codec.c $(AF)/common/firmware.c
 # the layer, and AICAflow in place of the SDK's sound library, which embeds
 # AICAflow's firmware (aicaflow_sound.h)
 SOURCES := $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/aicaflow_sound.c $(LAYER)/mw_afx.c \
