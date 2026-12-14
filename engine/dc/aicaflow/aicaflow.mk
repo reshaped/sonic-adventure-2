@@ -35,7 +35,7 @@ SOURCES += $(AF)/sh4/src/dsp_prefabs.c $(AF)/splash/generated/splash_assets.c $(
 # DC_AICAFLOW_RESIDENT says why)
 RESIDENT_SOURCES := $(AF)/splash/src/splash_audio.c $(LAYER)/fx_program.c
 # realloc: see afx_shinobi_realloc in aicaflow_shinobi.c
-DEFINES := -DAFX_HOST_THREADS=0 -DAFX_HOST_G2_LOCK=1 -DAFX_NO_FILE_IO -Drealloc=afx_shinobi_realloc
+DEFINES := -DAFX_HOST_THREADS=0 -DAFX_HOST_G2_LOCK=1 -DAFX_HOST_STREAM_CLOCK_MS=64 -DAFX_NO_FILE_IO -Drealloc=afx_shinobi_realloc
 FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES) \
 	--embed-dir=$(AICAFLOW)/firmware
 # AICAflow's decoding of ADX's blocks in SH-4 assembly, which

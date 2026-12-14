@@ -249,6 +249,11 @@ suspend registers itself. On a console that took a command from about 0.1 ms
 to about 0.03 ms. An AICAflow without the switch ignores it, and writes each
 word through `syG2Write`.
 
+`aicaflow.mk` builds AICAflow with `AFX_HOST_STREAM_CLOCK_MS=64` as well: a
+stream reads the sound chip's clock over G2 once in 64 ms and works it out
+from `afx_host_timer_ms_gettime64()` in between, which counts the console's
+real milliseconds with Shinobi's timer.
+
 ## Checked on a Dreamcast
 
 - The game: the title screen and the attract demo play ADX's music and
