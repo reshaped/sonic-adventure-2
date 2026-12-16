@@ -308,14 +308,19 @@ static SDE_ERR bank_upload(SDE_DATA_TYPE type, Sint32 number, const void *data,
         afx_mw_counts.upload_failures++;
         return SDE_ERR_SND_MEM_ADR_ERR;
     }
-    bank->type = type;
-    bank->number = number;
-    afx_mw_counts.uploads++;
+    /* a program bank whose programs don't attach would hold sound memory
+     * that nothing can play: drop it, as a failed upload leaves none */
     if (type == SDE_DATA_TYPE_MIDI_PRG_BANK &&
         afx_sfx_programs_attach(number, data, (uint32_t)size, bank->asset) !=
             0) {
+        (void)afx_asset_release(bank->asset);
+        bank->asset = AFX_ASSET_INVALID;
+        afx_mw_counts.upload_failures++;
         return SDE_ERR_DATA_ILLEGAL_TYPE;
     }
+    bank->type = type;
+    bank->number = number;
+    afx_mw_counts.uploads++;
     return SDE_ERR_NOTHING;
 }
 
