@@ -205,12 +205,12 @@ DC_DIVIDE_LIB := build/dc/engine/dc/libdivide.a
 # (engine/dc/aicaflow/fx_program.h). An overlay would link its own copy of
 # what it calls of the library, AICAflow's state among it, so the splash's
 # overlay calls these in the main executable. The splash's picture draws
-# with SH4ZAM's trigonometry, so the library waits for SH4ZAM's files, as
-# the game's C does
+# with SH4ZAM's trigonometry, so the library waits for SH4ZAM's files and,
+# as it compiles with SH_ELF, for the toolchain, as the game's C does
 ifneq ($(AICAFLOW),)
 DC_AICAFLOW_LIB := build/aicaflow/libaicaflow.a
 DC_AICAFLOW_RESIDENT := build/aicaflow/splash_audio.o build/aicaflow/fx_program.o
-$(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT) &: FORCE | $(FETCHED)
+$(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT) &: FORCE | $(FETCHED) $(GCC_ID)
 	$(Q)$(MAKE) -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=$(AICAFLOW) SH_ELF=$(SH_ELF) \
 		$(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT)
 FORCE:
