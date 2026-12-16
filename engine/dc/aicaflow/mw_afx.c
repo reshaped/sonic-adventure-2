@@ -574,15 +574,18 @@ static Bool open_stream(struct afx_mw_sb *sb)
 
 /* give the stream sb's volume less the master volume's fall, where it
  * changed. the interrupt writes nothing from then until afx_mw_server lets
- * it again */
+ * it again. a level the stream refuses is tried again the next pass */
 static void set_level(struct afx_mw_sb *sb)
 {
     Sint32 vol = sb->vol - master_down;
 
     if (sb->stream_vol != vol) {
         sb->live = FALSE;
-        sb->stream_vol = vol;
-        afx_stream_gain(sb->stream, gain_of(vol));
+        if (afx_stream_gain(sb->stream, gain_of(vol)) == 0) {
+            sb->stream_vol = vol;
+        } else {
+            afx_mw_counts.refused++;
+        }
     }
 }
 
