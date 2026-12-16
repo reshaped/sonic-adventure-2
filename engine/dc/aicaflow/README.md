@@ -252,9 +252,7 @@ word through `syG2Write`.
 `aicaflow.mk` builds AICAflow with `AFX_HOST_STREAM_CLOCK_MS=64` as well: a
 stream reads the sound chip's clock over G2 once in 64 ms and works it out
 from `afx_host_timer_ms_gettime64()` in between, which counts the console's
-real milliseconds with Shinobi's timer. `mw_afx.c` gives the streams its
-rings through `afx_stream_write_lent()`, so G2 DMA reads the samples from
-them, with no copy into AICAflow's stage.
+real milliseconds with Shinobi's timer.
 
 ## Checked on a Dreamcast
 

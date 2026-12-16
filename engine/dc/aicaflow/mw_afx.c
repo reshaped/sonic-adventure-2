@@ -130,12 +130,7 @@ static Sint32 held(void)
     return mask;
 }
 
-/* send what every channel has, past what has gone, to the stream. the
- * stream's DMA reads whole blocks from the rings themselves
- * (afx_stream_write_lent): the renderer writes past what has gone, and
- * comes back to it only a ring later. a pause's or a discard's rotation may
- * move samples a transfer still reads, but only with play off, and
- * afx_mw_server's stop clears the stream's ring before it plays again */
+/* send what every channel has, past what has gone, to the stream */
 static void send(struct afx_mw_sb *sb)
 {
     Uint32 ready = sb->written[0];
@@ -160,7 +155,7 @@ static void send(struct afx_mw_sb *sb)
             data[i] = &sb->ring[i][at];
         }
         mask = held();
-        taken = afx_stream_write_lent(sb->stream, data, (uint32_t)count);
+        taken = afx_stream_write(sb->stream, data, (uint32_t)count);
         set_imask(mask);
         if (taken <= 0) {
             if (taken < 0) {
