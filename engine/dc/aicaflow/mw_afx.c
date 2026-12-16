@@ -466,7 +466,9 @@ static void rotate(struct afx_mw_sb *sb, Sint32 from)
 /* as mw_sdsb.c's: rotate the rings to start at nsmpl rounded up to a block,
  * give the rounded count in *adjusted, and return what the rounding added.
  * the renderer calls it with play off, its read position in nsmpl, and its
- * write position then moves back by *adjusted, as each channel's end does */
+ * write position then moves back by *adjusted, as each channel's end does.
+ * mw_rna.c's mwRnaAdjustBuf calls it only with data in the rings, so an end
+ * that meets an unrounded from ends a full ring, not an empty one */
 static Sint32 sb_adjst_buf_pause(void *mwsnd, Sint32 nsmpl, Sint32 *adjusted)
 {
     struct afx_mw_sb *sb = mwsnd;
@@ -476,7 +478,9 @@ static Sint32 sb_adjst_buf_pause(void *mwsnd, Sint32 nsmpl, Sint32 *adjusted)
 
     rotate(sb, from);
     for (i = 0; i < sb->num_chan; i++) {
-        sb->end[i] = ring_index(sb->end[i] - from);
+        Sint32 end = ring_index(sb->end[i] - from);
+
+        sb->end[i] = end == 0 && rest == 0 ? RING_SAMPLES : end;
     }
     *adjusted = nsmpl + rest;
     return rest;
